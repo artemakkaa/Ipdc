@@ -1,0 +1,103 @@
+name: build
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.8'
+      - name: Create files
+        run: |
+          mkdir -p src/main/java/com/example/bighitbox src/main/resources/META-INF
+
+          cat > settings.gradle <<'EOF'
+          pluginManagement {
+              repositories {
+                  gradlePluginPortal()
+                  maven { url = 'https://maven.minecraftforge.net/' }
+              }
+          }
+          rootProject.name = 'bighitbox'
+          EOF
+
+          cat > build.gradle <<'EOF'
+          plugins {
+              id 'java'
+              id 'net.minecraftforge.gradle' version '[6.0.16,6.2)'
+          }
+          version = '1.0.0'
+          group = 'com.example'
+          java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+          minecraft {
+              mappings channel: 'official', version: '1.20.1'
+          }
+          dependencies {
+              minecraft 'net.minecraftforge:forge:1.20.1-47.4.0'
+          }
+          tasks.named('jar', Jar) {
+              finalizedBy 'reobfJar'
+          }
+          EOF
+
+          cat > gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx3G
+          org.gradle.daemon=false
+          EOF
+
+          cat > src/main/java/com/example/bighitbox/BigHitbox.java <<'EOF'
+          package com.example.bighitbox;
+
+          import net.minecraft.world.entity.player.Player;
+          import net.minecraftforge.common.MinecraftForge;
+          import net.minecraftforge.event.entity.EntityEvent;
+          import net.minecraftforge.event.entity.EntityJoinLevelEvent;
+          import net.minecraftforge.eventbus.api.SubscribeEvent;
+          import net.minecraftforge.fml.common.Mod;
+
+          @Mod("bighitbox")
+          public class BigHitbox {
+              // Hitbox width: 1.0 = normal
+              private static final float WIDTH = 1.5F;
+
+              public BigHitbox() {
+                  MinecraftForge.EVENT_BUS.register(this);
+              }
+
+              @SubscribeEvent
+              public void onSize(EntityEvent.Size event) {
+                  if (event.getEntity() instanceof Player) {
+                      event.setNewSize(event.getNewSize().scale(WIDTH, 1.0F));
+                  }
+              }
+
+              @SubscribeEvent
+              public void onJoin(EntityJoinLevelEvent event) {
+                  if (event.getEntity() instanceof Player player) {
+                      player.refreshDimensions();
+                  }
+              }
+          }
+          EOF
+
+          cat > src/main/resources/META-INF/mods.toml <<'EOF'
+          modLoader="javafml"
+          loaderVersion="[47,)"
+          license="MIT"
+
+          [[mods]]
+          modId="bighitbox"
+          version="1.0.0"
+          displayName="Big Hitbox"
+          EOF
+
+          echo '{"pack": {"description": "Big Hitbox", "pack_format": 15}}' > src/main/resources/pack.mcmeta
+      - run: gradle build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mod
+          path: build/libs/*.jar
